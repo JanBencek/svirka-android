@@ -37,15 +37,21 @@ import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.LibraryParams
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import coil3.imageLoader
 import com.google.android.gms.cast.MediaQueueItem
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -59,6 +65,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
+import org.koin.core.component.get
 import org.koin.core.component.inject
 import paige.navic.data.database.dao.AlbumDao
 import paige.navic.data.database.mappers.toDomainModel
@@ -123,11 +130,36 @@ private class QueueShuffleOrder(private val shuffled: IntArray = IntArray(0)) : 
 	override fun cloneAndClear(): ShuffleOrder = QueueShuffleOrder()
 }
 
+/** The URL [id] streams from, at the quality set for the network the phone is on now. */
+fun songStreamUri(
+	id: String,
+	sessionManager: SessionManager,
+	preferenceManager: PreferenceManager,
+	connectivityManager: ConnectivityManager
+): Uri {
+	val isCellular = connectivityManager.isCellular.value
+	val bitrate = if (preferenceManager.isAdvancedTranscodingActive) {
+		if (isCellular) preferenceManager.customMaxBitrateCellular else preferenceManager.customMaxBitrateWifi
+	} else {
+		if (isCellular) preferenceManager.streamingQualityCellular.bitrateAndroid else preferenceManager.streamingQualityWifi.bitrateAndroid
+	}
+	val container = if (preferenceManager.isAdvancedTranscodingActive) {
+		if (isCellular) preferenceManager.customFormatCellular else preferenceManager.customFormatWifi
+	} else {
+		if (isCellular) preferenceManager.streamingQualityCellular.containerAndroid else preferenceManager.streamingQualityWifi.containerAndroid
+	}
+	return sessionManager.api.getStreamUrl(id, bitrate, container?.takeIf { it.isNotBlank() })
+		.toUri()
+		.buildUpon()
+		.appendQueryParameter("estimateContentLength", "true")
+		.build()
+}
+
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService(), KoinComponent {
+class PlaybackService : MediaLibraryService(), KoinComponent {
 	private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
-	private var mediaSession: MediaSession? = null
+	private var mediaSession: MediaLibrarySession? = null
 	private val serviceScope = MainScope()
 	private var scrobbleManager: AndroidScrobbleManager? = null
 	private val resourceProvider: ResourceProvider by inject()
@@ -138,6 +170,9 @@ class PlaybackService : MediaSessionService(), KoinComponent {
 	private val sessionManager: SessionManager by inject()
 	private val preferenceManager: PreferenceManager by inject()
 	private val equaliserManager: EqualiserManager by inject()
+	private val library = CarLibrary(
+		get(), get(), get(), get(), get(), get(), sessionManager, preferenceManager, connectivityManager
+	)
 
 	private var equaliser: Equalizer? = null
 
@@ -226,9 +261,8 @@ class PlaybackService : MediaSessionService(), KoinComponent {
 			PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 		)
 
-		mediaSession = MediaSession.Builder(this, player)
+		mediaSession = MediaLibrarySession.Builder(this, player, LibraryCallback(player))
 			.setSessionActivity(sessionPendingIntent)
-			.setCallback(MediaSessionCallback(player))
 			.setCustomLayout(makeButtons(player))
 			.build()
 
@@ -257,12 +291,13 @@ class PlaybackService : MediaSessionService(), KoinComponent {
 		}
 	}
 
-	override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+	override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
 		return mediaSession
 	}
 
+	// swiping the app away stops the music, but the session stays until nothing is bound: Android Auto may still be
 	override fun onTaskRemoved(rootIntent: Intent?) {
-		onDestroy()
+		pauseAllPlayersAndStopSelf()
 	}
 
 	override fun onDestroy() {
@@ -281,7 +316,7 @@ class PlaybackService : MediaSessionService(), KoinComponent {
 		stopSelf()
 	}
 
-	class MediaSessionCallback(private val player: Player) : MediaSession.Callback {
+	private inner class LibraryCallback(private val player: Player) : MediaLibrarySession.Callback {
 		override fun onConnect(
 			session: MediaSession,
 			controller: MediaSession.ControllerInfo
@@ -320,6 +355,102 @@ class PlaybackService : MediaSessionService(), KoinComponent {
 
 			return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
 		}
+
+		override fun onGetLibraryRoot(
+			session: MediaLibrarySession,
+			browser: MediaSession.ControllerInfo,
+			params: LibraryParams?
+		): ListenableFuture<LibraryResult<MediaItem>> = future {
+			// tells Auto to show its search button
+			val extras = Bundle().apply { putBoolean("android.media.browse.SEARCH_SUPPORTED", true) }
+			LibraryResult.ofItem(library.root(), LibraryParams.Builder().setExtras(extras).build())
+		}
+
+		override fun onGetChildren(
+			session: MediaLibrarySession,
+			browser: MediaSession.ControllerInfo,
+			parentId: String,
+			page: Int,
+			pageSize: Int,
+			params: LibraryParams?
+		): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = future {
+			LibraryResult.ofItemList(library.children(parentId, page, pageSize), params)
+		}
+
+		override fun onGetItem(
+			session: MediaLibrarySession,
+			browser: MediaSession.ControllerInfo,
+			mediaId: String
+		): ListenableFuture<LibraryResult<MediaItem>> = future {
+			library.item(mediaId)?.let { LibraryResult.ofItem(it, null) }
+				?: LibraryResult.ofError<MediaItem>(SessionError.ERROR_BAD_VALUE)
+		}
+
+		override fun onSearch(
+			session: MediaLibrarySession,
+			browser: MediaSession.ControllerInfo,
+			query: String,
+			params: LibraryParams?
+		): ListenableFuture<LibraryResult<Void>> = future {
+			val count = library.search(query).size
+			withContext(Dispatchers.Main) { session.notifySearchResultChanged(browser, query, count, params) }
+			LibraryResult.ofVoid()
+		}
+
+		override fun onGetSearchResult(
+			session: MediaLibrarySession,
+			browser: MediaSession.ControllerInfo,
+			query: String,
+			page: Int,
+			pageSize: Int,
+			params: LibraryParams?
+		): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = future {
+			val from = (page.toLong() * pageSize).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+			LibraryResult.ofItemList(library.search(query).drop(from).take(pageSize), params)
+		}
+
+		// the app sends ready-to-play items (they have a URI); Auto sends only ids, which the library turns into a queue
+		override fun onSetMediaItems(
+			mediaSession: MediaSession,
+			controller: MediaSession.ControllerInfo,
+			mediaItems: MutableList<MediaItem>,
+			startIndex: Int,
+			startPositionMs: Long
+		): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+			if (mediaItems.all { it.localConfiguration != null }) {
+				return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+			}
+			return future {
+				val (items, index) = library.resolve(mediaItems, startIndex)
+				check(items.isNotEmpty()) { "nothing to play for ${mediaItems.map { it.mediaId }}" }
+				MediaSession.MediaItemsWithStartPosition(items, index, C.TIME_UNSET)
+			}
+		}
+
+		override fun onAddMediaItems(
+			mediaSession: MediaSession,
+			controller: MediaSession.ControllerInfo,
+			mediaItems: MutableList<MediaItem>
+		): ListenableFuture<MutableList<MediaItem>> {
+			if (mediaItems.all { it.localConfiguration != null }) {
+				return super.onAddMediaItems(mediaSession, controller, mediaItems)
+			}
+			return future { library.resolve(mediaItems, 0).first.toMutableList() }
+		}
+	}
+
+	/** Runs [block] off the main thread and hands Media3 its result. */
+	private fun <T> future(block: suspend () -> T): ListenableFuture<T> {
+		val result = SettableFuture.create<T>()
+		scope.launch {
+			try {
+				result.set(block())
+			} catch (e: Exception) {
+				Logger.e("PlaybackService", "library request failed", e)
+				result.setException(e)
+			}
+		}
+		return result
 	}
 
 	/**
@@ -468,24 +599,8 @@ class AndroidMediaPlayerViewModel(
 		}
 	}
 
-	private fun getStreamUrl(id: String): Uri {
-		val isCellular = connectivityManager.isCellular.value
-		val bitrate = if (preferenceManager.isAdvancedTranscodingActive) {
-			if (isCellular) preferenceManager.customMaxBitrateCellular else preferenceManager.customMaxBitrateWifi
-		} else {
-			if (isCellular) preferenceManager.streamingQualityCellular.bitrateAndroid else preferenceManager.streamingQualityWifi.bitrateAndroid
-		}
-		val container = if (preferenceManager.isAdvancedTranscodingActive) {
-			if (isCellular) preferenceManager.customFormatCellular else preferenceManager.customFormatWifi
-		} else {
-			if (isCellular) preferenceManager.streamingQualityCellular.containerAndroid else preferenceManager.streamingQualityWifi.containerAndroid
-		}
-		return sessionManager.api.getStreamUrl(id, bitrate, container?.takeIf { it.isNotBlank() })
-			.toUri()
-			.buildUpon()
-			.appendQueryParameter("estimateContentLength", "true")
-			.build()
-	}
+	private fun getStreamUrl(id: String): Uri =
+		songStreamUri(id, sessionManager, preferenceManager, connectivityManager)
 
 	private fun setupController() {
 		viewModelScope.launch {
@@ -548,9 +663,11 @@ class AndroidMediaPlayerViewModel(
 
 					override fun onTimelineChanged(timeline: Timeline, reason: Int) {
 						updatePlaybackState()
+						adoptPlayerQueue()
 					}
 				})
 				updatePlaybackState()
+				adoptPlayerQueue()
 				updatePlaybackProperties(currentTracks)
 
 				downloadManager.allDownloads.first()
@@ -658,6 +775,27 @@ class AndroidMediaPlayerViewModel(
 		}
 	}
 
+	/**
+	 * Takes over a queue someone else gave the player (Android Auto, or the car while the app was closed), so the app
+	 * shows and saves what actually plays. Songs this phone doesn't know (a radio, a Jam host's song) leave it as is.
+	 */
+	private fun adoptPlayerQueue() {
+		val player = controller ?: return
+		val ids = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
+		if (ids.isEmpty()) return
+		viewModelScope.launch {
+			// runs after the app's own queue edit has updated the state too, so only a foreign queue goes on
+			if (ids == _uiState.value.queue.map { it.id }) return@launch
+			val songs = songRepository.getSongsByIds(ids)
+			val current = controller ?: return@launch
+			// the queue may have moved on while the songs loaded
+			if (songs.size != ids.size || List(current.mediaItemCount) { current.getMediaItemAt(it).mediaId } != ids) return@launch
+			trace("adopted a queue of ${ids.size} from another controller")
+			_uiState.update { it.copy(queue = songs) }
+			updatePlaybackState()
+		}
+	}
+
 	private fun refreshCurrentCollection(albumId: String) {
 		if (loadingCollectionId == albumId) return
 		loadingCollectionId = albumId
@@ -726,6 +864,7 @@ class AndroidMediaPlayerViewModel(
 
 			if (state.queue.isEmpty() || player.mediaItemCount > 0) {
 				updatePlaybackState()
+				adoptPlayerQueue()
 				return@launch
 			}
 
