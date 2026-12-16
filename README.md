@@ -16,8 +16,10 @@ App ID `com.bencit.svirka` — installs alongside Navic.
 
 ## Building
 
-No local toolchain needed: GitHub Actions builds the APK on every push
-(`.github/workflows/build-apk.yml`). Locally: JDK 21 + Android SDK, then
+No local toolchain needed: Forgejo Actions on git.bencit.com builds the APK on every push
+(`.forgejo/workflows/build.yml`) and publishes the master build as the GitHub release that the app
+updates from. The screenshot tour (`.github/workflows/screenshots.yml`) still runs on GitHub, by hand,
+because its emulator needs KVM. Locally: JDK 21 + Android SDK, then
 `./gradlew :androidApp:assembleDebug`.
 
 ## Credits & license
