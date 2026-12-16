@@ -28,7 +28,6 @@ import paige.navic.ui.components.layouts.ArtGridItem
 import paige.navic.ui.components.sheets.CollectionSheet
 import paige.navic.ui.navigation.Screen
 import paige.navic.ui.screens.playlist.dialogs.PlaylistUpdateDialog
-import paige.navic.ui.svirka.rememberIsAdmin
 import paige.navic.ui.svirka.detail.SvirkaPlaylistCover
 
 @Composable
@@ -75,12 +74,11 @@ fun PlaylistListScreenGridItem(
 			tab = tab
 		)
 		if (selected) {
-			val isAdmin = rememberIsAdmin()
 			CollectionSheet(
 				onDismissRequest = onDeselect,
 				collection = playlist,
 				onShare = { onSetShareId(playlist.id) },
-				onDelete = { onSetDeletionId(playlist.id) }.takeIf { isAdmin }, // only the admin deletes playlists
+				onDelete = { onSetDeletionId(playlist.id) },
 				onShufflePlay = onShufflePlay,
 				onPlayNext = onPlayNext,
 				onAddToQueue = onAddToQueue,

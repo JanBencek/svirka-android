@@ -373,15 +373,9 @@ class ConnectManager(
 	/** Navidrome admin (the server owner): may delete songs from the library. False when unsure. */
 	suspend fun isAdmin(): Boolean {
 		awaitAuth()
-		adminOf?.let { (key, admin) -> if (key == auth) return admin }
 		val res = client.get("$base/api/auth/me?$auth")
-		if (!res.status.isSuccess()) return false
-		val admin = runCatching { res.body<Me>().admin }.getOrDefault(false)
-		adminOf = auth to admin // asked again after a sign-in as someone else
-		return admin
+		return res.status.isSuccess() && runCatching { res.body<Me>().admin }.getOrDefault(false)
 	}
-
-	private var adminOf: Pair<String, Boolean>? = null
 
 	/** Deletes the song's file from the library (admin only). Null when deleted, otherwise the server's reason or "". */
 	suspend fun deleteSong(songId: String): String? {
