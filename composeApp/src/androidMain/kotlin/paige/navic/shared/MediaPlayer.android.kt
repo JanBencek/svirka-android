@@ -21,6 +21,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -93,6 +94,9 @@ import java.io.File
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import coil3.PlatformContext as CoilPlatformContext
+import dev.zt64.subsonic.api.model.SubsonicErrorCode
+import dev.zt64.subsonic.api.model.SubsonicException
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Shuffle that keeps Play next working: songs inserted into the queue play right after the song
@@ -272,6 +276,13 @@ class PlaybackService : MediaLibraryService(), KoinComponent {
 			override fun onAudioSessionIdChanged(audioSessionId: Int) {
 				makeEqualiser(exoPlayer.audioSessionId)
 			}
+
+			override fun onPlayerError(error: PlaybackException) {
+				val item = exoPlayer.currentMediaItem ?: return
+				val scheme = item.localConfiguration?.uri?.scheme
+				if (scheme != "http" && scheme != "https" || item.mediaId.startsWith("radio_")) return
+				serviceScope.launch { resyncIfSongIsGone(item.mediaId) }
+			}
 		})
 
 		player.addListener(object : Player.Listener {
@@ -289,6 +300,29 @@ class PlaybackService : MediaLibraryService(), KoinComponent {
 				updateEqualiser()
 			}
 		}
+	}
+
+	private var lastGoneSongSync = 0L
+
+	/**
+	 * A song that will not play and that the server does not know any more: the phone has an old song id (a
+	 * Navidrome update can give songs new ids), so pull the whole library again. At most once in 10 minutes,
+	 * so a queue full of old ids does not start a sync for each song.
+	 */
+	private suspend fun resyncIfSongIsGone(songId: String) {
+		val gone = try {
+			sessionManager.api.getSong(songId)
+			false
+		} catch (e: SubsonicException) {
+			e.code == SubsonicErrorCode.DATA_NOT_FOUND
+		} catch (e: Exception) {
+			false
+		}
+		val now = System.currentTimeMillis()
+		if (!gone || now - lastGoneSongSync < 10.minutes.inWholeMilliseconds) return
+		lastGoneSongSync = now
+		Logger.w("PlaybackService", "song $songId is not on the server, syncing the library again")
+		syncManager.triggerManualSync()
 	}
 
 	override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
