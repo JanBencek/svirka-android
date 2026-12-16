@@ -1,4 +1,4 @@
-# master → signed release APK, published as the GitHub release that the app updates from (Svirka.apk).
+# master (a push or a manual run) → signed release APK, published as the GitHub release that the app updates from (Svirka.apk).
 # Other branches → a debug build, as a compile check.
 # Runs on git.bencit.com (Forgejo Actions), on the forgejo-runner in WSL on the main PC. The screenshot tour stays
 # on GitHub (.github/workflows/screenshots.yml): its emulator needs KVM, which WSL there does not have.
@@ -29,7 +29,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build signed release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: github.ref == 'refs/heads/master'
         env:
           SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -46,12 +46,12 @@ jobs:
           rm "$SIGNING_STORE_FILE"
 
       - name: Build debug
-        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/master') }}
+        if: github.ref != 'refs/heads/master'
         run: ./gradlew :androidApp:assembleDebug --stacktrace
 
       # Rolling release on GitHub: the old one is deleted, so the stable URL always serves the newest APK.
       - name: Publish the release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: github.ref == 'refs/heads/master'
         env:
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           FORGEJO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
