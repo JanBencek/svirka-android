@@ -16,8 +16,7 @@ fun ApiAlbum.toEntity(
 	// TODO: figure out why this can be null and how to handle it
 	artistId = artistIdOverride ?: this.artistId ?: "unknown artist",
 	artistName = artistNameOverride ?: this.artistName,
-	// Navidrome 0.65+ sends no coverArt for an album without an image; its getCoverArt also takes the album id
-	coverArtId = this.coverArtId ?: this.id,
+	coverArtId = this.coverArtId,
 	songCount = this.songCount,
 	duration = this.duration,
 	year = this.year,
