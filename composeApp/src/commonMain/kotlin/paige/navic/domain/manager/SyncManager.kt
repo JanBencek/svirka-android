@@ -130,6 +130,8 @@ class SyncManager(
 				if (result.isSuccess) {
 					preferenceManager.lastFullSyncTime = currentTime.toEpochMilliseconds()
 					Logger.i("SyncManager", "Full library sync complete.")
+				} else {
+					Logger.e("SyncManager", "Full library sync failed", result.exceptionOrNull())
 				}
 
 				syncState.update {

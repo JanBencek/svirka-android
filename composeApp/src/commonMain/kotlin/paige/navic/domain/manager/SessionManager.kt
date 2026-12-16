@@ -7,10 +7,22 @@ import dev.zt64.subsonic.api.model.SubsonicException
 import dev.zt64.subsonic.client.SubsonicAuth
 import dev.zt64.subsonic.client.SubsonicClient
 import io.ktor.client.plugins.UserAgent
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.header
+import io.ktor.client.statement.HttpResponseContainer
+import io.ktor.client.statement.HttpResponsePipeline
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.toByteArray
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 class SessionManager(
 	private val settings: Settings,
@@ -49,6 +61,7 @@ class SessionManager(
 			install(UserAgent) {
 				agent = "Svirka"
 			}
+			install(AlbumCoverFix)
 
 			val customHeaders = preferenceManager.customHeadersMap()
 			if (customHeaders.isNotEmpty()) {
@@ -109,4 +122,31 @@ class SessionManager(
 		auth = true,
 		size = "${size ?: preferenceManager.coverArtQuality.value}"
 	)
+}
+
+/**
+ * Navidrome 0.65+ sends no coverArt for an album without an image, but the API library (1.0.0-beta07) needs one for each
+ * album: without it, it refuses the whole album list, and the library sync fails. This gives such an album its own id as
+ * coverArt (Navidrome's getCoverArt also takes an album id) before the library reads the answer.
+ */
+private val AlbumCoverFix = createClientPlugin("AlbumCoverFix") {
+	client.responsePipeline.intercept(HttpResponsePipeline.Parse) { (type, body) ->
+		if (body !is ByteReadChannel || context.response.contentType()?.match(ContentType.Application.Json) != true) {
+			return@intercept
+		}
+		val json = Json.parseToJsonElement(body.toByteArray().decodeToString())
+		proceedWith(HttpResponseContainer(type, ByteReadChannel(withAlbumCovers(json).toString().encodeToByteArray())))
+	}
+}
+
+/** Albums are the objects with a songCount and no owner (a playlist has an owner, and the library lets it have no coverArt). */
+private fun withAlbumCovers(element: JsonElement): JsonElement = when (element) {
+	is JsonArray -> JsonArray(element.map(::withAlbumCovers))
+	is JsonObject -> {
+		val fields = element.mapValues { withAlbumCovers(it.value) }
+		val id = fields["id"]
+		val isAlbum = "songCount" in fields && "owner" !in fields
+		JsonObject(if (isAlbum && "coverArt" !in fields && id is JsonPrimitive) fields + ("coverArt" to id) else fields)
+	}
+	else -> element
 }
