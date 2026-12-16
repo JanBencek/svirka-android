@@ -54,6 +54,7 @@ import paige.navic.ui.svirka.SvirkaText
 import paige.navic.ui.svirka.detail.SvirkaPlaylistCover
 import paige.navic.util.ui.EmphasizedDecelerateEasing
 import paige.navic.util.ui.shimmerLoading
+import paige.navic.ui.svirka.rememberIsAdmin
 
 /**
  * One tile of Home's "Jump back in" grid (Spotify's compact top grid): a small cover on the left, the name on
@@ -154,11 +155,12 @@ fun LibraryJumpTile(
 		}
 
 		if (selected) {
+			val isAdmin = rememberIsAdmin()
 			CollectionSheet(
 				onDismissRequest = onDeselect,
 				collection = collection,
 				onShare = { onSetShareId(collection.id) },
-				onDelete = if (onSetDeletionId != null) {
+				onDelete = if (onSetDeletionId != null && isAdmin) { // only the admin deletes playlists
 					{ onSetDeletionId(collection.id) }
 				} else {
 					null

@@ -19,6 +19,7 @@ import paige.navic.ui.components.dialogs.QueueDuplicateDialog
 import paige.navic.ui.components.sheets.SongSheet
 import paige.navic.ui.navigation.Screen
 import paige.navic.ui.screens.playlist.dialogs.PlaylistUpdateDialog
+import paige.navic.ui.svirka.rememberIsAdmin
 
 @Composable
 fun CollectionDetailScreenSongRowDropdown(
@@ -47,6 +48,7 @@ fun CollectionDetailScreenSongRowDropdown(
 	var isPlayNextPending by rememberSaveable { mutableStateOf<Boolean?>(null) }
 
 	if (expanded) {
+		val isAdmin = rememberIsAdmin()
 		SongSheet(
 			onDismissRequest = onDismissRequest,
 			song = song,
@@ -89,7 +91,7 @@ fun CollectionDetailScreenSongRowDropdown(
 			onAddToPlaylist = {
 				playlistDialogShown = true
 			},
-			onRemoveFromPlaylist = onRemoveFromPlaylist,
+			onRemoveFromPlaylist = onRemoveFromPlaylist.takeIf { isAdmin }, // only the admin removes songs from playlists
 			downloadStatus = downloadStatus,
 			onDownload = onDownload,
 			onCancelDownload = onCancelDownload,

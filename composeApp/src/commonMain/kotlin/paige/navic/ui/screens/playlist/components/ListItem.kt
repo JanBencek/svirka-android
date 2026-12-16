@@ -35,6 +35,7 @@ import paige.navic.ui.components.sheets.CollectionSheet
 import paige.navic.ui.navigation.Screen
 import paige.navic.ui.screens.playlist.dialogs.PlaylistUpdateDialog
 import paige.navic.util.core.appendBulletPoint
+import paige.navic.ui.svirka.rememberIsAdmin
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -97,11 +98,12 @@ fun PlaylistListScreenListItem(
 			onLongClick = onSelect
 		)
 		if (selected) {
+			val isAdmin = rememberIsAdmin()
 			CollectionSheet(
 				onDismissRequest = onDeselect,
 				collection = playlist,
 				onShare = { onSetShareId(playlist.id) },
-				onDelete = { onSetDeletionId(playlist.id) },
+				onDelete = { onSetDeletionId(playlist.id) }.takeIf { isAdmin }, // only the admin deletes playlists
 				onShufflePlay = onShufflePlay,
 				onPlayNext = onPlayNext,
 				onAddToQueue = onAddToQueue,
