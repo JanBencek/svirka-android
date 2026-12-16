@@ -115,11 +115,7 @@ class CarLibrary(
 	 */
 	suspend fun resolve(requested: List<MediaItem>, startIndex: Int): Pair<List<MediaItem>, Int> {
 		lastSearch = null
-		// read from the database, not DownloadManager's map: right after Auto starts the app that may still be empty
-		val downloaded = downloadManager.allDownloads.first()
-			.filter { it.status == DownloadStatus.DOWNLOADED }
-			.mapNotNull { download -> download.filePath?.let { download.songId to it } }
-			.toMap()
+		val downloaded = downloadedSongs()
 		val query = requested.singleOrNull()?.requestMetadata?.searchQuery
 		if (query != null) {
 			val songs = if (query.isBlank()) {
@@ -156,6 +152,25 @@ class CarLibrary(
 		}
 		return queue.map { it.toPlayable(downloaded) } to start.coerceIn(0, (queue.size - 1).coerceAtLeast(0))
 	}
+
+	/**
+	 * [item] after a full library sync: itself while this phone still has its song, else the same song under its new id
+	 * (a Navidrome update can give songs new ids), found by title and artist (the same album first); null if there is none.
+	 */
+	suspend fun renewed(item: MediaItem): MediaItem? {
+		if (songDao.getSongById(item.mediaId) != null) return item
+		val meta = item.mediaMetadata
+		val title = meta.title?.toString() ?: return null
+		val sameSong = songDao.searchSongsList(title).filter { it.title == title && it.artistName == meta.artist?.toString() }
+		val song = sameSong.firstOrNull { it.albumTitle == meta.albumTitle?.toString() } ?: sameSong.firstOrNull() ?: return null
+		return song.toDomainModel().toPlayable(downloadedSongs())
+	}
+
+	// read from the database, not DownloadManager's map: right after Auto starts the app that may still be empty
+	private suspend fun downloadedSongs(): Map<String, String> = downloadManager.allDownloads.first()
+		.filter { it.status == DownloadStatus.DOWNLOADED }
+		.mapNotNull { download -> download.filePath?.let { download.songId to it } }
+		.toMap()
 
 	private suspend fun songsOf(folderId: String): List<DomainSong> {
 		val (kind, id) = folderId.split(SEP, limit = 2)

@@ -322,7 +322,33 @@ class PlaybackService : MediaLibraryService(), KoinComponent {
 		if (!gone || now - lastGoneSongSync < 10.minutes.inWholeMilliseconds) return
 		lastGoneSongSync = now
 		Logger.w("PlaybackService", "song $songId is not on the server, syncing the library again")
-		syncManager.triggerManualSync()
+		if (syncManager.syncNow()) renewQueue()
+	}
+
+	/**
+	 * After that sync the library on this phone is the server's, so the queue gets each song under its new id, and loses
+	 * the songs the server no longer has. Then it plays on from where it stopped.
+	 */
+	private suspend fun renewQueue() {
+		val player = mediaSession?.player ?: return
+		var changed = false
+		for (i in player.mediaItemCount - 1 downTo 0) {
+			val item = player.getMediaItemAt(i)
+			if (item.mediaId.startsWith("radio_")) continue
+			val renewed = library.renewed(item)
+			// the queue may have changed while the song was looked up
+			if (i >= player.mediaItemCount || player.getMediaItemAt(i).mediaId != item.mediaId) continue
+			when {
+				renewed == null -> player.removeMediaItem(i)
+				renewed !== item -> player.replaceMediaItem(i, renewed)
+				else -> continue
+			}
+			changed = true
+		}
+		if (changed) {
+			Logger.i("PlaybackService", "queue renewed after the sync")
+			player.prepare()
+		}
 	}
 
 	override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {

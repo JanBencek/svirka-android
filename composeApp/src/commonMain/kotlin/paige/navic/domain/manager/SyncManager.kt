@@ -82,10 +82,13 @@ class SyncManager(
 	}
 
 	fun triggerManualSync() {
-		scope.launch {
-			preferenceManager.lastFullSyncTime = 0
-			runSyncCycle()
-		}
+		scope.launch { syncNow() }
+	}
+
+	/** A full library pull now; true when it worked. */
+	suspend fun syncNow(): Boolean {
+		preferenceManager.lastFullSyncTime = 0
+		return runSyncCycle()
 	}
 
 	fun stopPeriodicSync() {
@@ -102,7 +105,8 @@ class SyncManager(
 		}
 	}
 
-	private suspend fun runSyncCycle() {
+	/** True when a full pull ran and worked. */
+	private suspend fun runSyncCycle(): Boolean =
 		syncMutex.withLock {
 			processQueue()
 
@@ -131,9 +135,9 @@ class SyncManager(
 				syncState.update {
 					it.copy(isSyncing = false, message = Res.string.info_status_idle)
 				}
-			}
+				result.isSuccess
+			} else false
 		}
-	}
 
 	private suspend fun processQueue() {
 		val actions = syncDao.getPendingActions()

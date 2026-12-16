@@ -110,9 +110,8 @@ class UpdateChecker(private val updateManager: UpdateManager) {
 				val localVersion = currentVersion
 					.filter { it.isDigit() }
 					.toIntOrNull()
-				if (remoteVersion != null && localVersion != null &&
-					(remoteVersion > localVersion || "$remoteVersion".length != "$localVersion".length)
-				) release else null
+				// only a higher build: a release older than this app (a cached answer, an old release) is no update
+				if (remoteVersion != null && localVersion != null && remoteVersion > localVersion) release else null
 			} catch (e: CancellationException) {
 				throw e
 			} catch (e: Exception) {
