@@ -62,6 +62,7 @@ import navic.composeapp.generated.resources.friends_not_synced
 import navic.composeapp.generated.resources.jam_error
 import navic.composeapp.generated.resources.title_friends
 import org.jetbrains.compose.resources.stringResource
+import com.russhwolf.settings.Settings
 import org.koin.compose.koinInject
 import paige.navic.LocalBottomBarScrollManager
 import paige.navic.LocalPlatformContext
@@ -99,6 +100,7 @@ import kotlin.time.Instant
 fun FriendsScreen(nested: Boolean = false) {
 	val connect = koinInject<ConnectManager>()
 	val shareManager = koinInject<ShareManager>()
+	val settings = koinInject<Settings>()
 	val player = koinInject<MediaPlayerViewModel>()
 	val snackBar = koinInject<SnackBarManager>()
 	val jam by connect.jam.collectAsStateWithLifecycle()
@@ -206,7 +208,7 @@ fun FriendsScreen(nested: Boolean = false) {
 					thisDevice = connect.deviceId,
 					onStart = connect::startJam,
 					onLeave = connect::leaveJam,
-					onShare = { id -> scope.launch { shareManager.shareString("https://music.bencit.com/jam/$id") } },
+					onShare = { id -> scope.launch { shareManager.shareString(settings.getString("instanceUrl", "").trimEnd('/') + "/jam/$id") } },
 					onGuestsControl = connect::jamGuestsControl,
 					onRemove = connect::removeFromJam
 				)

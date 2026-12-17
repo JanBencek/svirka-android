@@ -40,6 +40,7 @@ import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import paige.navic.LocalNavStack
 import paige.navic.LocalPlatformContext
+import paige.navic.domain.manager.ConnectManager
 import paige.navic.domain.manager.PreferenceManager
 import paige.navic.domain.models.settings.NavbarConfig
 import paige.navic.domain.models.settings.NavbarTab
@@ -142,8 +143,10 @@ fun BottomBar(
 	val platformContext = LocalPlatformContext.current
 	val state by viewModel.state.collectAsState()
 	val containerColor by animateColorAsState(containerColor)
+	// Friends and Import need a Svirka server; a plain Navidrome has neither
+	val svirkaServer by koinInject<ConnectManager>().svirkaServer.collectAsState()
 	val tabs = ((state as? UiState.Success)?.data ?: NavbarConfig.default)
-		.tabs.filter { tab -> tab.visible }
+		.tabs.filter { tab -> tab.visible && (svirkaServer || tab.id != NavbarTab.Id.FRIENDS && tab.id != NavbarTab.Id.IMPORT) }
 	val preferenceManager = koinInject<PreferenceManager>()
 
 	// Svirka nav: active = primary on a primary/15 pill, inactive = muted.

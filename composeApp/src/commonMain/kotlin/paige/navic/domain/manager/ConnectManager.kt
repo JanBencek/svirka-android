@@ -227,6 +227,16 @@ class ConnectManager(
 	val lastInbox: StateFlow<InboxItem?>
 		field = MutableStateFlow<InboxItem?>(null)
 
+	/**
+	 * True when the server of this login is a Svirka server (its `/api/connect` answered at least once), not a plain
+	 * Navidrome. The Svirka-only parts (Friends, Import, feedback, password change) show only then. Kept per server
+	 * address, so that it is right from the start when offline.
+	 */
+	val svirkaServer: StateFlow<Boolean>
+		field = MutableStateFlow(isSvirka(settings.getString("instanceUrl", "")))
+
+	private fun isSvirka(url: String) = url.isNotEmpty() && settings.getString("svirkaServerUrl", "") == url.trimEnd('/')
+
 	/** Set to open Friends (a tapped inbox notification or snack bar); the app resets it. */
 	val openFriends = MutableStateFlow(false)
 
@@ -522,11 +532,14 @@ class ConnectManager(
 			}
 			base = url
 			auth = tokenAuth(username, password)
+			svirkaServer.value = isSvirka(url) // another login may have changed the server
 			try {
 				client.sse(
 					"$base/api/connect?$auth&kind=phone&device=$deviceId&name=${deviceName.encodeURLParameter()}"
 				) {
 					connected = true
+					settings.putString("svirkaServerUrl", url)
+					svirkaServer.value = true
 					backoff = 1
 					lastReport = null // report right away so the others see what plays here
 					incoming.collect { event ->

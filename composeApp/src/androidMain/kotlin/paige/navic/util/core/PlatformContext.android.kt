@@ -67,4 +67,6 @@ actual fun rememberPlatformContext(): PlatformContext {
 	}
 }
 
+actual val defaultServerUrl = "https://music.bencit.com"
+
 actual fun <T> synchronized(lock: Any, block: () -> T): T = kotlin.synchronized(lock, block)

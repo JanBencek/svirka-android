@@ -67,6 +67,8 @@ fun LoginScreenFields(
 		state = instanceState,
 		isError = instanceError,
 		label = { Text("Server") },
+		// Shown while the field is empty (iOS starts empty): the address of the user's Navidrome or Subsonic server
+		placeholder = { Text("music.example.com") },
 		// The server is prefilled; one tap clears it (no backspacing through a URL).
 		trailingIcon = {
 			if (instanceState.text.isNotEmpty() && !isBusy) {

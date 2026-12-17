@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import paige.navic.domain.repositories.DbRepository
 import paige.navic.ui.core.LoginUiState
+import paige.navic.util.core.defaultServerUrl
 import kotlin.time.Clock
 
 class LoginManager(
@@ -25,8 +26,8 @@ class LoginManager(
 	val loginState: StateFlow<LoginUiState>
 		field = MutableStateFlow<LoginUiState>(LoginUiState.Idle)
 
-	// Svirka: prefilled with the home server; still editable for any Navidrome.
-	val instanceState = TextFieldState("https://music.bencit.com")
+	// Svirka: prefilled with the home server on Android; empty on iOS (see defaultServerUrl). Editable for any Navidrome.
+	val instanceState = TextFieldState(defaultServerUrl)
 	val usernameState = TextFieldState()
 	val passwordState = TextFieldState()
 

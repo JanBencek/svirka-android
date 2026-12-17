@@ -30,4 +30,6 @@ actual fun rememberPlatformContext(): PlatformContext {
 	}
 }
 
+actual val defaultServerUrl = ""
+
 actual fun <T> synchronized(lock: Any, block: () -> T): T = block()

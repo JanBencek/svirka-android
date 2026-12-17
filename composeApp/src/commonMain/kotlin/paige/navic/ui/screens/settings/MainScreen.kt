@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,7 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import paige.navic.LocalNavStack
+import paige.navic.domain.manager.ConnectManager
 import paige.navic.domain.manager.PreferenceManager
 import paige.navic.icons.Icons
 import paige.navic.icons.filled.BottomNavigation
@@ -72,6 +74,7 @@ import paige.navic.ui.theme.defaultFont
 
 @Composable
 fun SettingsScreen() {
+	val svirkaServer by koinInject<ConnectManager>().svirkaServer.collectAsState()
 	var showFeedback by remember { mutableStateOf(false) }
 	if (showFeedback) FeedbackDialog { showFeedback = false }
 	var showChangePassword by remember { mutableStateOf(false) }
@@ -130,18 +133,21 @@ fun SettingsScreen() {
 				)
 			}
 			Form {
-				PageRow(
-					icon = Icons.Outlined.Feedback,
-					title = Res.string.title_feedback,
-					subtitle = Res.string.subtitle_feedback,
-					onClick = { showFeedback = true }
-				)
-				PageRow(
-					icon = Icons.Outlined.Lock,
-					title = Res.string.title_change_password,
-					subtitle = Res.string.subtitle_change_password,
-					onClick = { showChangePassword = true }
-				)
+				// Svirka server only: a plain Navidrome has no feedback inbox or password API
+				if (svirkaServer) {
+					PageRow(
+						icon = Icons.Outlined.Feedback,
+						title = Res.string.title_feedback,
+						subtitle = Res.string.subtitle_feedback,
+						onClick = { showFeedback = true }
+					)
+					PageRow(
+						icon = Icons.Outlined.Lock,
+						title = Res.string.title_change_password,
+						subtitle = Res.string.subtitle_change_password,
+						onClick = { showChangePassword = true }
+					)
+				}
 				PageRow(
 					destination = Screen.Settings.About,
 					icon = Icons.Filled.Info,

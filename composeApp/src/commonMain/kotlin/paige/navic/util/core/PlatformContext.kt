@@ -27,4 +27,10 @@ enum class PlatformType {
 @Composable
 expect fun rememberPlatformContext(): PlatformContext
 
+/**
+ * The server address the login form starts with. Android: Svirka's own server. iOS: empty, because an App Store
+ * client must work with the user's own server and must not point to one music service.
+ */
+expect val defaultServerUrl: String
+
 expect fun <T> synchronized(lock: Any, block: () -> T): T
