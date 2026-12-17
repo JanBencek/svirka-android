@@ -39,7 +39,8 @@ fun jamLocksControls(): Boolean {
 	return jam?.locks(connect.deviceId) == true
 }
 
-/** Now Playing: who's in the Jam, and (for a guest without control) why the buttons are off. Tap: Friends. */
+/** Now Playing: who's in the Jam, who added the song that plays, and (for a guest without control) why the buttons
+ *  are off. Tap: Friends. */
 @Composable
 fun SvirkaJamBadge(modifier: Modifier = Modifier) {
 	val connect = koinInject<ConnectManager>()
@@ -50,6 +51,11 @@ fun SvirkaJamBadge(modifier: Modifier = Modifier) {
 	val text = buildString {
 		append(if (jam.host == jam.you) "Your Jam" else "In ${jam.host}'s Jam")
 		if (company.isNotEmpty()) append(" with " + company.joinToString(", "))
+		val song = jam.state?.song
+		if (song != null && (jam.host == jam.you || jam.listener == connect.deviceId)) {
+			val by = song.addedBy ?: jam.host
+			append(" · Added by " + if (by == jam.you) "you" else by)
+		}
 		if (jam.locks(connect.deviceId)) append(" · Only ${jam.host} controls playback")
 	}
 	Row(

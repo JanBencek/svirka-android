@@ -255,6 +255,7 @@ class ConnectManager(
 	private var base = ""
 	private var auth = ""
 	private var connected = false
+	private var clockOffset = 0L // the server's clock minus this phone's (ms): Jam positions are in server time
 
 	fun start() {
 		player.sendDiagnostic = ::sendDiagnostic
@@ -465,7 +466,7 @@ class ConnectManager(
 	}
 
 	/**
-	 * When this phone is the Jam's listener, play what the host plays: same song and queue, within 3 s of the
+	 * When this phone is the Jam's listener, play what the host plays: same song and queue, within 1 s of the
 	 * host's position, playing or paused alike. The user's own controls go to the host meanwhile (player.jam).
 	 */
 	private suspend fun followJam(view: JamView?) {
@@ -474,8 +475,7 @@ class ConnectManager(
 		val state = view?.state ?: return
 		if (!listening) return
 		val target = state.song ?: return
-		// ponytail: trusts this phone's clock against the server's; fine with NTP, off by the skew otherwise
-		val elapsed = (Clock.System.now().toEpochMilliseconds() - state.at) / 1000.0
+		val elapsed = (Clock.System.now().toEpochMilliseconds() + clockOffset - state.at) / 1000.0
 		val live = state.position + if (state.playing) elapsed.coerceAtLeast(0.0) else 0.0
 		val now = player.uiState.value
 		val localIds = now.queue.map { it.id }
@@ -491,7 +491,7 @@ class ConnectManager(
 			if (index >= 0 && songs.map { it.id } != localIds) local { player.replaceQueue(songs, index) }
 		}
 		val position = (now.currentSong?.duration?.inWholeMilliseconds ?: 0L) / 1000.0 * now.progress
-		if (abs(position - live) > 3) local { player.seekToSeconds(live) }
+		if (abs(position - live) > 1) local { player.seekToSeconds(live) } // the server's sync check allows 1 s too
 		if (state.playing == now.isPaused) local { if (state.playing) player.resume() else player.pause() }
 	}
 
@@ -545,6 +545,7 @@ class ConnectManager(
 					incoming.collect { event ->
 						val data = event.data ?: return@collect
 						when (event.event) {
+							"clock" -> { clockOffset = data.toLong() - Clock.System.now().toEpochMilliseconds() }
 							"devices" -> devices.value = json.decodeFromString(data)
 							"command" -> handle(json.decodeFromString(data))
 							"theme" -> applyHubTheme(json.decodeFromString(data))
@@ -584,6 +585,7 @@ class ConnectManager(
 			"skipTo" -> c.value?.let { player.playAt(it.toInt()) }
 			"load" -> c.state?.let { scope.launch { load(it) } }
 			"enqueue" -> scope.launch { enqueue(c.songs.orEmpty(), c.from.orEmpty(), c.next) }
+			"report" -> { lastReport = null } // the server's Jam sync check: the report loop sends the state within 1 s
 			// queue edits from the user's PC; rows index the queue this phone last reported. A Jam guest's queue mirrors the host's.
 			"remove", "move", "clear", "shuffle", "repeat" -> if (player.jam == null) queueEdit(c)
 		}
