@@ -97,7 +97,8 @@ data class ConnectDevice(
 	val state: ConnectState? = null
 )
 
-/** A Jam as user [you] sees it: [listener] is the device of theirs that plays along (null for the host). */
+/** A Jam as user [you] sees it: [listener] is the device of theirs that plays along (the host has one too). [state] is
+ *  what the Jam plays: Svirka keeps it and moves it on, and every listening device follows it. */
 @Serializable
 data class JamView(
 	val id: String,
@@ -109,7 +110,7 @@ data class JamView(
 	val guestsControl: Boolean = true // false: guests may only add songs
 ) {
 	/** True when this [device] plays along as a guest who may not play/pause/skip/seek. */
-	fun locks(device: String) = listener == device && !guestsControl
+	fun locks(device: String) = listener == device && you != host && !guestsControl
 }
 
 @Serializable
@@ -161,6 +162,10 @@ val REACTIONS = listOf("❤️", "🔥", "😂", "😭", "🙌", "👀")
 /** User [from] invites this user to Jam [id], hosted by [host]. */
 @Serializable
 private data class JamInvite(val id: String, val from: String, val host: String)
+
+/** User [from] added [songs] to the Jam (to play next when [next]). */
+@Serializable
+private data class JamAdded(val from: String, val songs: List<ConnectSong> = emptyList(), val next: Boolean = false)
 
 @Serializable
 private data class JamResponse(val jam: JamView? = null, val error: String? = null)
@@ -243,9 +248,6 @@ class ConnectManager(
 
 	/** Set to open Friends (a tapped inbox notification or snack bar); the app resets it. */
 	val openFriends = MutableStateFlow(false)
-
-	/** Hosting a Jam: who queued which song (by id), kept for the state reports. */
-	private val addedBy = mutableMapOf<String, String>()
 
 	private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 	private val json = Json { ignoreUnknownKeys = true }
@@ -402,7 +404,8 @@ class ConnectManager(
 
 	/* ---- Jam: listen along with friends, like Spotify Jam ---- */
 
-	fun startJam() = jamAction("start")
+	/** This phone plays along, unless another device of this user's plays now (that one does). */
+	fun startJam() = jamAction("start") { put("device", deviceId) }
 
 	/** Join Jam [id]; this phone plays along. */
 	fun joinJam(id: String) = jamAction("join") {
@@ -424,13 +427,23 @@ class ConnectManager(
 	/** Host only: [user] leaves the Jam. */
 	fun removeFromJam(user: String) = jamAction("remove") { put("user", user) }
 
-	/** While this phone plays along: play/pause/next/prev/seek (seconds) go to the host. */
+	/** While this phone plays along: play/pause/next/prev/seek (seconds) act on the Jam. */
 	fun jamControl(cmd: String, value: Double? = null) = jamAction("control") {
 		put("cmd", cmd)
 		value?.let { put("value", it) }
 	}
 
-	/** While this phone plays along: what the user plays or queues is added to the host's queue. */
+	/**
+	 * While this phone plays along: skip to ([cmd] "skipTo") or take out ("remove") the Jam's row of song [songId].
+	 * Rows go by the Jam's queue, not this phone's (that leaves out songs not synced here).
+	 * ponytail: the first row with that song, so a song queued twice skips to its first copy
+	 */
+	fun jamSong(cmd: String, songId: String) {
+		val row = jam.value?.state?.queue?.indexOfFirst { it.id == songId } ?: -1
+		if (row >= 0) jamControl(cmd, row.toDouble())
+	}
+
+	/** While this phone plays along: what the user plays or queues is added to the Jam's queue. */
 	fun jamAdd(songs: List<DomainSong>, next: Boolean = false) {
 		if (songs.isEmpty()) return
 		jamAction("add", onDone = { snackBar.notify(Res.string.jam_added) }) {
@@ -470,8 +483,8 @@ class ConnectManager(
 	}
 
 	/**
-	 * When this phone is the Jam's listener, play what the host plays: same song and queue, within 3 s of the
-	 * host's position, playing or paused alike. The user's own controls go to the host meanwhile (player.jam).
+	 * When this phone is the Jam's listener (the host's too), play what the Jam plays: same song and queue, within 3 s
+	 * of its position, playing or paused alike. The user's own controls act on the Jam meanwhile (player.jam).
 	 */
 	private suspend fun followJam(view: JamView?) {
 		val listening = view != null && view.listener == deviceId
@@ -555,6 +568,7 @@ class ConnectManager(
 							"theme" -> applyHubTheme(json.decodeFromString(data))
 							"jam" -> jam.value = json.decodeFromString<JamView?>(data)
 							"invite" -> invited(json.decodeFromString(data))
+							"jam-added" -> jamAdded(json.decodeFromString(data))
 							"inbox" -> received(json.decodeFromString(data))
 							"friends" -> { friendsChanged.value++ }
 						}
@@ -589,7 +603,7 @@ class ConnectManager(
 			"volume" -> c.value?.let { player.setVolume(it.toFloat()) }
 			"skipTo" -> c.value?.let { player.playAt(it.toInt()) }
 			"load" -> c.state?.let { scope.launch { load(it) } }
-			"enqueue" -> scope.launch { enqueue(c.songs.orEmpty(), c.from.orEmpty(), c.next) }
+			"enqueue" -> scope.launch { enqueue(c.songs.orEmpty(), c.next) }
 			"report" -> { lastReport = null } // the server's Jam sync check: the report loop sends the state within 1 s
 			// queue edits from the user's PC; rows index the queue this phone last reported. A Jam guest's queue mirrors the host's.
 			"remove", "move", "clear", "shuffle", "repeat" -> if (player.jam == null) queueEdit(c)
@@ -661,24 +675,25 @@ class ConnectManager(
 		}
 	}
 
-	/** Hosting a Jam: a guest added [added] to our queue. [from] "": the user queued them from their PC. */
-	private suspend fun enqueue(added: List<ConnectSong>, from: String, next: Boolean) {
-		// ponytail: by song id, so the same song queued twice shows the last guest's name
-		if (from.isNotEmpty()) added.forEach { addedBy[it.id] = it.addedBy ?: from }
+	/** The user queued [added] here from another of their devices. */
+	private suspend fun enqueue(added: List<ConnectSong>, next: Boolean) {
 		val songs = added.mapNotNull { collections.getSongById(it.id) }
 		if (songs.isEmpty()) return
 		if (next) player.playNext(songs, notify = false)
 		else player.addToQueue(songs, notify = false)
-		if (from.isEmpty()) return
-		val title = added.first().title + if (added.size > 1) " +${added.size - 1}" else ""
-		snackBar.notify(Res.string.jam_enqueued, from, title)
+	}
+
+	/** Someone else in the Jam added songs to it. */
+	private fun jamAdded(a: JamAdded) {
+		val title = (a.songs.firstOrNull()?.title ?: return) + if (a.songs.size > 1) " +${a.songs.size - 1}" else ""
+		snackBar.notify(Res.string.jam_enqueued, a.from, title)
 	}
 
 	private fun currentState(): ConnectState {
 		val s = player.uiState.value
 		val song = s.currentSong
 		return ConnectState(
-			queue = s.queue.map { it.toConnect().copy(addedBy = addedBy[it.id]) },
+			queue = s.queue.map { it.toConnect() },
 			index = s.currentIndex,
 			playing = song != null && !s.isPaused,
 			position = (song?.duration?.inWholeMilliseconds ?: 0) / 1000.0 * s.progress,

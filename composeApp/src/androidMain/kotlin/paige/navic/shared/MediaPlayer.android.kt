@@ -1075,6 +1075,10 @@ class AndroidMediaPlayerViewModel(
 
 	override fun removeFromQueue(index: Int) {
 		trace("remove ${_uiState.value.queue.getOrNull(index)?.title} at $index")
+		jam?.let { jam ->
+			_uiState.value.queue.getOrNull(index)?.let { jam.jamSong("remove", it.id) } // the Jam's queue loses it
+			return
+		}
 		viewModelScope.launch {
 			if (index !in _uiState.value.queue.indices) return@launch // two quick removes from the PC
 			controller?.removeMediaItem(index)
@@ -1100,6 +1104,7 @@ class AndroidMediaPlayerViewModel(
 
 	override fun moveQueueItem(fromIndex: Int, toIndex: Int) {
 		trace("move $fromIndex to $toIndex")
+		if (jam != null) return // the Jam's order stays
 		viewModelScope.launch {
 			val rows = _uiState.value.queue.indices
 			if (fromIndex !in rows || toIndex !in rows) return@launch
@@ -1143,11 +1148,12 @@ class AndroidMediaPlayerViewModel(
 
 	override fun playAt(index: Int) {
 		trace("play at $index")
-		if (jam != null) {
-			// in a Jam: swiping the artwork to the neighbouring song skips there on the host's side
+		jam?.let { jam ->
+			// in a Jam: the Jam skips there (swiping the artwork to the neighbouring song, or a tap in the queue)
 			when (index - _uiState.value.currentIndex) {
 				1 -> toJam("next")
 				-1 -> toJam("prev")
+				else -> _uiState.value.queue.getOrNull(index)?.let { jam.jamSong("skipTo", it.id) }
 			}
 			return
 		}
