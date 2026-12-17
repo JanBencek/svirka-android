@@ -51,6 +51,13 @@
 				<category android:name="android.intent.category.BROWSABLE" />
 				<data android:scheme="https" android:host="music.bencit.com" android:pathPrefix="/jam/" />
 			</intent-filter>
+			<!-- "Use my BencIT account": the browser comes back with svirka://login?code=… (Svirka's /api/auth/app-handoff) -->
+			<intent-filter>
+				<action android:name="android.intent.action.VIEW" />
+				<category android:name="android.intent.category.DEFAULT" />
+				<category android:name="android.intent.category.BROWSABLE" />
+				<data android:scheme="svirka" android:host="login" />
+			</intent-filter>
 		</activity>
 
 		<!-- app icon activities -->

@@ -23,6 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +73,7 @@ import paige.navic.ui.svirka.mutedColor
 @Composable
 fun LoginScreenContent(innerPadding: PaddingValues) {
 	val viewModel = koinInject<LoginManager>()
+	val uriHandler = LocalUriHandler.current
 	val loginState by viewModel.loginState.collectAsStateWithLifecycle()
 
 	val instanceState = viewModel.instanceState
@@ -203,12 +206,31 @@ fun LoginScreenContent(innerPadding: PaddingValues) {
 						Text(text = "Sign in", style = SvirkaText.RowTitle)
 					}
 
+					// Svirka: the BencIT sign-in happens in the browser, which comes back with svirka://login (MainActivity)
+					if (viewModel.offersBencitLogin()) {
+						Spacer(Modifier.height(8.dp))
+						OutlinedButton(
+							modifier = Modifier
+								.fillMaxWidth()
+								.height(40.dp),
+							onClick = { uriHandler.openUri(viewModel.bencitLoginUrl()) },
+							enabled = !isBusy,
+							shape = CircleShape
+						) {
+							Text(text = "Use my BencIT account", style = SvirkaText.RowTitle)
+						}
+					}
+
 					Spacer(Modifier.height(16.dp))
 
 					Text(
 						// Svirka: SSO users sign in to the website with Authelia, which isn't their Navidrome password
-						text = "Sign in with your music server account. If you sign in to the website another way, " +
-							"this needs your music password — ask your admin for it.",
+						text = if (viewModel.offersBencitLogin()) {
+							"Sign in with your Svirka account, or with your BencIT account in the browser."
+						} else {
+							"Sign in with your music server account. If you sign in to the website another way, " +
+								"this needs your music password — ask your admin for it."
+						},
 						style = SvirkaText.Small,
 						color = mutedColor,
 						textAlign = TextAlign.Center,

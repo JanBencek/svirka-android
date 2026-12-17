@@ -9,18 +9,21 @@ import org.koin.android.ext.android.inject
 import paige.navic.App
 import paige.navic.domain.manager.ConnectManager
 import paige.navic.domain.manager.ImportManager
+import paige.navic.domain.manager.LoginManager
 import paige.navic.domain.manager.PermissionManager
 
 class MainActivity : ComponentActivity() {
 	private val permissionManager: PermissionManager by inject()
 	private val importManager: ImportManager by inject()
 	private val connectManager: ConnectManager by inject()
+	private val loginManager: LoginManager by inject()
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		permissionManager.registerLauncher(this)
 		if (savedInstanceState == null) {
 			handleShare(intent)
 			handleJamLink(intent)
+			handleLogin(intent)
 		}
 		enableEdgeToEdge()
 		setContent { App() }
@@ -30,6 +33,14 @@ class MainActivity : ComponentActivity() {
 		super.onNewIntent(intent)
 		handleShare(intent)
 		handleJamLink(intent)
+		handleLogin(intent)
+	}
+
+	/** svirka://login?code=…: the browser's BencIT sign-in, handed back to this app (LoginManager.loginWithCode). */
+	private fun handleLogin(intent: Intent?) {
+		val data = intent?.data ?: return
+		if (intent.action != Intent.ACTION_VIEW || data.scheme != "svirka" || data.host != "login") return
+		data.getQueryParameter("code")?.let { loginManager.loginWithCode(it) }
 	}
 
 	/**
