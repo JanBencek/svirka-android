@@ -105,6 +105,7 @@ fun FriendsScreen(nested: Boolean = false) {
 	val snackBar = koinInject<SnackBarManager>()
 	val jam by connect.jam.collectAsStateWithLifecycle()
 	val lastInbox by connect.lastInbox.collectAsStateWithLifecycle()
+	val friendsChanged by connect.friendsChanged.collectAsStateWithLifecycle()
 	var comparing by remember { mutableStateOf<String?>(null) }
 	var data by remember { mutableStateOf<Friends?>(null) }
 	var error by remember { mutableStateOf<String?>(null) }
@@ -149,10 +150,10 @@ fun FriendsScreen(nested: Boolean = false) {
 		scope.launch { connect.librarySong(song)?.let(how) ?: snackBar.notify(Res.string.friends_not_synced) }
 	}
 
-	// Refresh every 15 s while the screen is visible, when the search changes (once typing pauses), and when a
-	// friend sends something.
-	LaunchedEffect(lifecycle, query, lastInbox) {
-		if (query.isNotEmpty()) delay(250)
+	// Refresh every 15 s while the screen is visible, when the search changes (once typing pauses), when a friend
+	// sends something, and when the server says a friend's song, Jam or online state changed (a burst is one fetch).
+	LaunchedEffect(lifecycle, query, lastInbox, friendsChanged) {
+		if (query.isNotEmpty() || friendsChanged > 0) delay(250)
 		lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
 			while (true) {
 				update { connect.friends(query.trim()) }

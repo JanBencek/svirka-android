@@ -223,6 +223,10 @@ class ConnectManager(
 	val jam: StateFlow<JamView?>
 		field = MutableStateFlow<JamView?>(null)
 
+	/** Counts the server's `friends` events: a friend's song, play/pause, Jam or online state changed (Friends refreshes). */
+	val friendsChanged: StateFlow<Int>
+		field = MutableStateFlow(0)
+
 	/** The last song or reaction a friend sent while connected (Friends refreshes on it). */
 	val lastInbox: StateFlow<InboxItem?>
 		field = MutableStateFlow<InboxItem?>(null)
@@ -552,6 +556,7 @@ class ConnectManager(
 							"jam" -> jam.value = json.decodeFromString<JamView?>(data)
 							"invite" -> invited(json.decodeFromString(data))
 							"inbox" -> received(json.decodeFromString(data))
+							"friends" -> { friendsChanged.value++ }
 						}
 					}
 				}
