@@ -95,14 +95,14 @@ class UpdateChecker(private val updateManager: UpdateManager) {
 
 	private var checking = false
 
-	/** Asks GitHub once per app run (the sheet and About both call it). */
+	/** Asks git.bencit.com once per app run (the sheet and About both call it). */
 	fun check(currentVersion: String) {
 		if (checking) return
 		checking = true
 		scope.launch {
 			release.value = try {
 				val release: GitHubRelease =
-					updateClient.get("https://api.github.com/repos/JanBencek/svirka-android/releases/latest")
+					updateClient.get("https://git.bencit.com/api/v1/repos/jan/svirka-android/releases/latest")
 						.body()
 				val remoteVersion = release.tag
 					.filter { it.isDigit() }
@@ -141,7 +141,7 @@ class UpdateChecker(private val updateManager: UpdateManager) {
 	}
 
 	private companion object {
-		const val APK_URL = "https://github.com/JanBencek/svirka-android/releases/latest/download/Svirka.apk"
+		const val APK_URL = "https://git.bencit.com/jan/svirka-android/releases/download/latest/Svirka.apk"
 	}
 }
 

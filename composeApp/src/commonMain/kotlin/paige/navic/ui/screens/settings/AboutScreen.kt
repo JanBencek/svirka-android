@@ -97,7 +97,7 @@ fun SettingsAboutScreen() {
 			}
 			Form {
 				FormRow(onClick = {
-					uriHandler.openUri("https://github.com/JanBencek/svirka-android")
+					uriHandler.openUri("https://git.bencit.com/jan/svirka-android")
 				}) {
 					Text(stringResource(Res.string.title_source))
 					Icon(Icons.Outlined.ChevronForward, null)

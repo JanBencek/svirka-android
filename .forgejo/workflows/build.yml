@@ -1,4 +1,5 @@
-# master (a push or a manual run) → signed release APK, published as the GitHub release that the app updates from (Svirka.apk).
+# master (a push or a manual run) → signed release APK, published as the release on git.bencit.com that the app updates
+# from (releases/download/latest/Svirka.apk).
 # Other branches → a debug build, as a compile check.
 # Runs on git.bencit.com (Forgejo Actions), on the forgejo-runner in WSL on the main PC. The screenshot tour stays
 # on GitHub (.github/workflows/screenshots.yml): its emulator needs KVM, which WSL there does not have.
@@ -49,7 +50,8 @@ jobs:
         if: github.ref != 'refs/heads/master'
         run: ./gradlew :androidApp:assembleDebug --stacktrace
 
-      # Rolling release on GitHub: the old one is deleted, so the stable URL always serves the newest APK.
+      # Rolling release on git.bencit.com: the old ones are deleted after the new one is up, so the app and the
+      # releases/download/latest/Svirka.apk link always see the newest build.
       - name: Publish the release
         if: github.ref == 'refs/heads/master'
         env:
@@ -58,13 +60,14 @@ jobs:
         run: |
           set -euo pipefail
           GH_REPO=JanBencek/svirka-android
-          TAGS_API="$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/tags"
+          API="$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY"
+          AUTH="Authorization: token $FORGEJO_TOKEN"
           APK=$(find androidApp/build/outputs/apk/release -name '*.apk' | head -n 1)
           [ -n "$APK" ] || { echo "no APK found"; exit 1; }
           cp "$APK" Svirka.apk
           TAG="build-$BUILD"
           # Release notes: every commit since the build of the previous release; the last 20 if there is none.
-          OLD=$(gh release list --repo "$GH_REPO" --json tagName -q '.[].tagName' | grep -E '^(debug|build)' || true)
+          OLD=$(git tag -l 'build-*' 'debug*')
           PREV=$(git rev-list -n 1 "$(echo "$OLD" | sort -V | tail -n 1)" 2>/dev/null || true)
           if [ -n "$PREV" ]; then RANGE="$PREV..$GITHUB_SHA"; else RANGE="-20 $GITHUB_SHA"; fi
           {
@@ -73,20 +76,23 @@ jobs:
               | grep -vE '^(chore|ci|build|test|docs|style)(\(.*\))?:' \
               | sed -E 's/^[a-z]+(\(.*\))?: //; s/^/- /' | grep . || echo "- Build and maintenance changes only"
             echo
-            echo "Signed release APK from master@\`${GITHUB_SHA}\`. Direct install: https://github.com/$GH_REPO/releases/latest/download/Svirka.apk"
+            echo "Signed release APK from master@\`${GITHUB_SHA::7}\`. Direct install: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/latest/Svirka.apk"
           } > notes.md
           cat notes.md
-          # The tag goes on git.bencit.com too: its push mirror deletes GitHub tags that it does not have,
-          # and GitHub turns a release whose tag is gone into a draft (then the app sees no update).
-          curl -fsS -H "Authorization: token $FORGEJO_TOKEN" -H 'Content-Type: application/json' \
-            -d "{\"tag_name\":\"$TAG\",\"target\":\"$GITHUB_SHA\"}" "$TAGS_API" >/dev/null
+          # a draft until the APK is on it; the upload goes over Tailscale (--resolve), as Cloudflare refuses over 100 MB
+          body=$(TAG="$TAG" node -e 'console.log(JSON.stringify({tag_name: process.env.TAG, name: `Svirka build ${process.env.BUILD} (${process.env.GITHUB_SHA.slice(0, 7)})`, target_commitish: process.env.GITHUB_SHA, draft: true, body: require("fs").readFileSync("notes.md", "utf8")}))')
+          id=$(curl -fsS -H "$AUTH" -H 'Content-Type: application/json' -d "$body" "$API/releases" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).id))')
+          curl -fsS --resolve git.bencit.com:443:100.112.41.121 -H "$AUTH" -F "attachment=@Svirka.apk" "$API/releases/$id/assets?name=Svirka.apk" >/dev/null
+          curl -fsS -X PATCH -H "$AUTH" -H 'Content-Type: application/json' -d '{"draft":false}' "$API/releases/$id" >/dev/null
+          echo "published $TAG"
           for t in $OLD; do
-            gh release delete "$t" --yes --cleanup-tag --repo "$GH_REPO" || true
-            curl -sS -X DELETE -H "Authorization: token $FORGEJO_TOKEN" "$TAGS_API/$t" >/dev/null || true
+            curl -sS -X DELETE -H "$AUTH" "$API/releases/tags/$t" >/dev/null || true
+            curl -sS -X DELETE -H "$AUTH" "$API/tags/$t" >/dev/null || true
           done
-          gh release create "$TAG" Svirka.apk \
-            --repo "$GH_REPO" \
-            --title "Svirka build $BUILD (${GITHUB_SHA::7})" \
-            --target "$GITHUB_SHA" \
-            --notes-file notes.md \
-            --latest
+          # ponytail: a bridge for app builds before this move, which still update from GitHub; this release moves them to
+          # git.bencit.com. Delete the rest of this step when no install is older (a week is plenty).
+          for t in $(gh release list --repo "$GH_REPO" --json tagName -q '.[].tagName'); do
+            gh release delete "$t" --yes --cleanup-tag --repo "$GH_REPO" || true
+          done
+          gh release create "$TAG" Svirka.apk --repo "$GH_REPO" --title "Svirka build $BUILD (${GITHUB_SHA::7})" \
+            --target "$GITHUB_SHA" --notes-file notes.md --latest

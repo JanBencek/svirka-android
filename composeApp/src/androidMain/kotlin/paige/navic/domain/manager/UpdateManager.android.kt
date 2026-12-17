@@ -28,7 +28,7 @@ actual class UpdateManager(
 		val file = File(context.cacheDir, "updates/Svirka.apk")
 		withContext(Dispatchers.IO) {
 			file.parentFile?.mkdirs()
-			val connection = URL(url).openConnection() // follows GitHub's redirect to the asset
+			val connection = URL(url).openConnection() // follows a redirect to the file, if there is one
 			val total = connection.contentLengthLong
 			connection.getInputStream().use { input ->
 				file.outputStream().use { output ->
