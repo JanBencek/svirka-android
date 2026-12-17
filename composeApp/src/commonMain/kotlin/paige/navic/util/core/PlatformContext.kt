@@ -33,4 +33,11 @@ expect fun rememberPlatformContext(): PlatformContext
  */
 expect val defaultServerUrl: String
 
+/**
+ * True where the Import tab may search YouTube and other services and import links (Android). False on iOS: the App
+ * Store does not allow an app that downloads music from such services (Guideline 5.2.3), so there the tab only uploads
+ * the user's own audio files.
+ */
+expect val linkImport: Boolean
+
 expect fun <T> synchronized(lock: Any, block: () -> T): T

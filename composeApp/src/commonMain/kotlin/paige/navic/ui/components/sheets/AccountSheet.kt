@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,11 +37,15 @@ import navic.composeapp.generated.resources.action_sleep_timer
 import navic.composeapp.generated.resources.action_sleep_timer_enabled
 import navic.composeapp.generated.resources.action_view_shares
 import navic.composeapp.generated.resources.title_import
+import navic.composeapp.generated.resources.title_upload_tab
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import paige.navic.LocalNavStack
+import paige.navic.domain.manager.ConnectManager
 import paige.navic.domain.manager.LoginManager
 import paige.navic.domain.manager.SleepTimerManager
+import paige.navic.ui.svirka.SvirkaIcons
+import paige.navic.util.core.linkImport
 import paige.navic.icons.Icons
 import paige.navic.icons.outlined.Bedtime
 import paige.navic.icons.outlined.Logout
@@ -61,6 +66,7 @@ fun AccountSheet(
 	val backStack = LocalNavStack.current
 	val loginManager = koinInject<LoginManager>()
 	val settings = koinInject<Settings>()
+	val svirkaServer by koinInject<ConnectManager>().svirkaServer.collectAsState()
 
 	var sleepTimerSheetOpen by rememberSaveable { mutableStateOf(false) }
 	val sleepTimerManager = koinInject<SleepTimerManager>()
@@ -153,7 +159,8 @@ fun AccountSheet(
 					Text(stringResource(Res.string.action_view_shares), Modifier.weight(1f))
 				}
 
-				FormRow(
+				// Svirka server only (a plain Navidrome has no importer); iOS only uploads files (see linkImport)
+				if (svirkaServer) FormRow(
 					onClick = {
 						animateToDismiss()
 						backStack.add(Screen.Import(nested = true))
@@ -163,11 +170,14 @@ fun AccountSheet(
 					color = color
 				) {
 					Icon(
-						imageVector = Icons.Outlined.Link,
+						imageVector = if (linkImport) Icons.Outlined.Link else SvirkaIcons.Upload,
 						contentDescription = null,
 						tint = MaterialTheme.colorScheme.onSurfaceVariant
 					)
-					Text(stringResource(Res.string.title_import), Modifier.weight(1f))
+					Text(
+						stringResource(if (linkImport) Res.string.title_import else Res.string.title_upload_tab),
+						Modifier.weight(1f)
+					)
 				}
 
 				FormRow(

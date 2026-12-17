@@ -10,6 +10,10 @@ to App Store Connect.
   server field starts empty (`defaultServerUrl` in `PlatformContext.ios.kt`). Android keeps music.bencit.com.
 - There is no sign-up and no in-app purchase in the app. Thus Apple does not require account deletion or payments.
 - The app does not update itself on iOS (the update check is for Android only).
+- On iOS, the Import tab is "Upload": it only sends audio files that the user selects in the Files app to the server
+  (`linkImport` in `PlatformContext.ios.kt`). The search and the link import (YouTube, Spotify and other services) are
+  for Android only. Apple rejects apps that download music from such services (Guideline 5.2.3). Do not hide the
+  search only from the reviewer: a hidden feature (Guideline 2.3.1) can close the developer account.
 - On a plain Navidrome, the app hides the Svirka-only parts (Friends, Import, Send feedback, Change password). It
   shows them after it connects to a Svirka server (`ConnectManager.svirkaServer`).
 - The app is for iPhone only (`TARGETED_DEVICE_FAMILY = 1`). It also runs on iPad, in the iPhone size.
@@ -80,6 +84,7 @@ Svirka contains no music. Type the address of your server and log in with your a
 - Background playback, lock screen and Control Center controls
 - Likes, playlists and play counts, kept on your server
 - Internet radio stations from your server
+- Upload songs that you own from the Files app to your server
 
 On a Svirka server, you can also listen together with friends (Jam), see what your friends play, and control playback on your other devices.
 ```
@@ -118,6 +123,10 @@ account plays commercial music that you have no licence for (Guideline 5.2). Use
 - Or use Navidrome's public demo server: `https://demo.navidrome.org`, user `demo`, password `demo`. Its music is
   Creative Commons. On this server, the Svirka-only parts do not show.
 
+Before you give the account to Apple: the import bot saves each upload in the main library (`MUSIC_DIR` in
+`~/services/music/bot/bot.py`). The review account sees only its own library, so its uploads would seem to fail.
+Make the bot save uploads from the review accounts in the review folder.
+
 Text for "Notes" (App Review Information):
 
 ```
@@ -128,7 +137,7 @@ Server: <server address>
 Username: <user>
 Password: <password>
 
-The music on this test account is licensed under Creative Commons.
+The music on this test account is licensed under Creative Commons. The Upload tab sends audio files that the user owns, selected in the Files app, to the user's server.
 
 NSAllowsArbitraryLoads is set because users often run their server at home, on a local address or with a self-signed certificate (for example http://192.168.1.10:4533). The app connects only to the server that the user types.
 ```

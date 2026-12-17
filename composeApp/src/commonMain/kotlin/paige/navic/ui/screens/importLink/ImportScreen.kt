@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -25,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -65,6 +67,7 @@ import navic.composeapp.generated.resources.info_import_queued
 import navic.composeapp.generated.resources.info_import_running
 import navic.composeapp.generated.resources.title_import
 import navic.composeapp.generated.resources.title_import_tab
+import navic.composeapp.generated.resources.title_upload_tab
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -87,6 +90,7 @@ import paige.navic.ui.svirka.SvirkaShapes
 import paige.navic.ui.svirka.SvirkaText
 import paige.navic.ui.svirka.mutedColor
 import paige.navic.util.core.isLandscape
+import paige.navic.util.core.linkImport
 
 /** One file being uploaded from this device: uploading | done | error. */
 data class UploadRow(val name: String, val status: String, val error: String? = null)
@@ -117,7 +121,8 @@ class ImportViewModel(private val manager: ImportManager) : ViewModel() {
 
 	init {
 		// Poll fast while something is downloading, slowly otherwise; stops with the screen.
-		viewModelScope.launch {
+		// iOS has no link import, so no import jobs to show.
+		if (linkImport) viewModelScope.launch {
 			while (true) {
 				refresh()
 				delay(if (jobs.value.any { it.isActive }) 1_000 else 30_000)
@@ -238,11 +243,11 @@ fun ImportScreen(initialText: String?, nested: Boolean = true) {
 		topBar = {
 			if (!nested) {
 				RootTopBar(
-					title = { Text(stringResource(Res.string.title_import_tab)) },
+					title = { Text(stringResource(if (linkImport) Res.string.title_import_tab else Res.string.title_upload_tab)) },
 					scrollBehavior = scrollBehavior
 				)
 			} else {
-				NestedTopBar({ Text(stringResource(Res.string.title_import)) })
+				NestedTopBar({ Text(stringResource(if (linkImport) Res.string.title_import else Res.string.title_upload_tab)) })
 			}
 		},
 		bottomBar = {
@@ -268,6 +273,10 @@ fun ImportScreen(initialText: String?, nested: Boolean = true) {
 			),
 			verticalArrangement = Arrangement.spacedBy(8.dp)
 		) {
+			if (!linkImport) {
+				uploadOnly(pickFiles, uploads, error)
+				return@LazyColumn
+			}
 			item {
 				Text(
 					text = "Find songs on YouTube Music and YouTube — or paste a Spotify, TikTok, SoundCloud or Audiomack link — and import them into your library.",
@@ -359,6 +368,43 @@ fun ImportScreen(initialText: String?, nested: Boolean = true) {
 				}
 			}
 		}
+	}
+}
+
+/**
+ * iOS: the Import tab only uploads the user's own audio files to the server (the App Store does not allow downloads
+ * from YouTube and other services, Guideline 5.2.3). No search, no links, no import jobs.
+ */
+private fun LazyListScope.uploadOnly(pickFiles: (() -> Unit)?, uploads: List<UploadRow>, error: String?) {
+	item {
+		Text(
+			text = "Add songs that you own to the music library on your server. Select audio files " +
+				"(MP3, M4A, FLAC, Opus or Ogg) in the Files app.",
+			style = SvirkaText.Body,
+			color = mutedColor
+		)
+	}
+	if (pickFiles != null) item {
+		Button(
+			onClick = pickFiles,
+			enabled = uploads.none { it.status == "uploading" },
+			modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
+		) {
+			Icon(SvirkaIcons.Upload, null, Modifier.size(18.dp))
+			Spacer(Modifier.width(8.dp))
+			Text("Select files")
+		}
+	}
+	itemsIndexed(uploads, key = { i, _ -> "upload:$i" }) { _, row -> UploadRowView(row) }
+	error?.let { message ->
+		item { Text(text = message, color = MaterialTheme.colorScheme.error, style = SvirkaText.Body) }
+	}
+	if (uploads.isEmpty() && error == null) item {
+		SvirkaEmptyState(
+			title = "No uploads yet",
+			hint = "The songs show in your library when the upload is complete.",
+			icon = SvirkaIcons.Upload
+		)
 	}
 }
 

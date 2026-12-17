@@ -28,12 +28,14 @@ import navic.composeapp.generated.resources.title_albums
 import navic.composeapp.generated.resources.title_artists
 import navic.composeapp.generated.resources.title_genres
 import navic.composeapp.generated.resources.title_import_tab
+import navic.composeapp.generated.resources.title_upload_tab
 import navic.composeapp.generated.resources.title_friends
 import navic.composeapp.generated.resources.title_library
 import navic.composeapp.generated.resources.title_playlists
 import navic.composeapp.generated.resources.title_radios
 import navic.composeapp.generated.resources.title_search
 import navic.composeapp.generated.resources.title_songs
+import paige.navic.util.core.linkImport
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -119,10 +121,11 @@ private enum class NavItem(
 		iconUnselected = Icons.Outlined.Radio,
 		label = Res.string.title_radios
 	),
+	// iOS: the tab only uploads the user's own files (see linkImport)
 	IMPORT(
 		destination = Screen.Import(),
-		icon = SvirkaIcons.Compass,
-		label = Res.string.title_import_tab
+		icon = if (linkImport) SvirkaIcons.Compass else SvirkaIcons.Upload,
+		label = if (linkImport) Res.string.title_import_tab else Res.string.title_upload_tab
 	),
 	FRIENDS(
 		destination = Screen.Friends(),
