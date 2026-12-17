@@ -466,7 +466,7 @@ class ConnectManager(
 	}
 
 	/**
-	 * When this phone is the Jam's listener, play what the host plays: same song and queue, within 1 s of the
+	 * When this phone is the Jam's listener, play what the host plays: same song and queue, within 3 s of the
 	 * host's position, playing or paused alike. The user's own controls go to the host meanwhile (player.jam).
 	 */
 	private suspend fun followJam(view: JamView?) {
@@ -491,7 +491,7 @@ class ConnectManager(
 			if (index >= 0 && songs.map { it.id } != localIds) local { player.replaceQueue(songs, index) }
 		}
 		val position = (now.currentSong?.duration?.inWholeMilliseconds ?: 0L) / 1000.0 * now.progress
-		if (abs(position - live) > 1) local { player.seekToSeconds(live) } // the server's sync check allows 1 s too
+		if (abs(position - live) > 3) local { player.seekToSeconds(live) }
 		if (state.playing == now.isPaused) local { if (state.playing) player.resume() else player.pause() }
 	}
 
